@@ -34,6 +34,7 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      GAME_LIMITS_KEY: ${GAME_LIMITS_KEY:-}     # ID2/D4: game characters' limits (osmike-game-limits); empty = not checked
     volumes:
       - /data/meetings:/data          # RAID6 (recordings, transcripts, sessions) — never the NVMe root
     networks: [deploy_default]

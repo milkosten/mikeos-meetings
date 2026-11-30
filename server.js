@@ -52,6 +52,56 @@ export function createApp(env = process.env, deps = {}) {
   const store = deps.store || new Store(cfg.DATA_DIR);
   const fetchImpl = deps.fetch || fetch;
   const log = deps.log || ((...a) => console.log(new Date().toISOString(), ...a));
+
+  // ---------- game characters' meeting minutes (juliasmac ID2/D4, Mike 2026-11-30): a game character (an AI player's
+  // own account) may meet other game characters 5 minutes a day and people 120 minutes a day. The numbers live in the
+  // internal osmike-game-limits service. Only accounts on its list are ever checked; people never cause a call.
+  const GL = { url: (env.GAME_LIMITS_URL || 'http://game-limits:8790').replace(/\/+$/, ''), key: env.GAME_LIMITS_KEY || '', ids: new Set(), at: 0 };
+  async function glCall(method, path, body) {
+    try {
+      const r = await fetchImpl(GL.url + path, { method, headers: { 'Content-Type': 'application/json', 'X-Limits-Key': GL.key },
+        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(4000) });
+      return { status: r.status, data: await r.json().catch(() => ({})) };
+    } catch { return { status: 0, data: {} }; }
+  }
+  async function gameIds() {
+    if (!GL.key || Date.now() - GL.at < 300_000) return GL.ids;
+    const r = await glCall('GET', '/v1/accounts');
+    if (r.status === 200) { GL.ids = new Set(r.data.accounts || []); GL.at = Date.now(); } else GL.at = Date.now() - 240_000;
+    return GL.ids;
+  }
+  if (GL.key) { gameIds(); const t = setInterval(() => { gameIds(); }, 300_000); t.unref?.(); }
+  // At the end of a meeting: each game character's minutes, as AI-only (no person and no guest there) or with people.
+  async function countGameMinutes(m) {
+    const ids = await gameIds();
+    if (!ids.size) return;
+    const human = m.participants.some((p) => !p.sub || !ids.has(String(p.sub).toLowerCase()));
+    for (const p of m.participants) {
+      if (!p.sub || !ids.has(String(p.sub).toLowerCase())) continue;
+      const min = Math.max(1, Math.ceil(((p.left_at || m.ended_at) - p.joined_at) / 60000));
+      const action = human ? 'meetings.with_human_minutes' : 'meetings.ai_minutes';
+      const r = await glCall('POST', '/v1/take', { identity: String(p.sub).toLowerCase(), action, units: min });
+      if (r.status === 429 && r.data.limit > r.data.used) {        // over: record what was left, so the next join is refused
+        await glCall('POST', '/v1/take', { identity: String(p.sub).toLowerCase(), action, units: r.data.limit - r.data.used });
+      }
+      log('meeting', m.id, 'game minutes', action, min, r.status);
+    }
+  }
+  // Before a game character joins: refused when the minutes that apply are used up (fails closed for game characters).
+  async function gameJoinRefusal(ws, roomId) {
+    const sub = String(ws.user?.sub || '').toLowerCase();
+    if (!GL.key || !sub || !(await gameIds()).has(sub)) return null;
+    const live = liveRooms.get(roomId);
+    const ids = GL.ids;
+    const human = !!live && [...live.peers.values()].some((o) => !o.user?.sub || !ids.has(String(o.user.sub).toLowerCase()));
+    const action = human ? 'meetings.with_human_minutes' : 'meetings.ai_minutes';
+    const r = await glCall('GET', '/v1/usage?identity=' + encodeURIComponent(sub));
+    if (r.status !== 200) return 'The game\'s limits check cannot be reached; try again later.';
+    const u = (r.data.usage || {})[action];
+    if (u && u.used >= u.limit) return human ? 'A game character may spend ' + u.limit + ' minutes a day in meetings with people. Used up for today.'
+      : 'Game characters may meet each other ' + u.limit + ' minutes a day. Used up for today.';
+    return null;
+  }
   const SID = cfg.SECURE ? '__Host-meetings-sid' : 'meetings-sid';
   const PRE = cfg.SECURE ? '__Host-meetings-pre' : 'meetings-pre';
   const cookieOpts = { httpOnly: true, secure: cfg.SECURE, sameSite: 'lax', path: '/' };
@@ -522,6 +572,7 @@ export function createApp(env = process.env, deps = {}) {
     m.ended_at = m.ended_at || Date.now();
     for (const p of m.participants) if (!p.left_at) p.left_at = m.ended_at;
     m.end_reason = why;
+    if (GL.key) countGameMinutes(m).catch(() => {});        // ID2/D4: game characters only
     const anyAccount = m.participants.some((p) => p.sub);
     const audio = m.segments.some((s) => s.bytes > 2000);
     if (!anyAccount) {                 // nobody who could ever see it: keep nothing
@@ -547,7 +598,11 @@ export function createApp(env = process.env, deps = {}) {
       ws.on('message', (raw, isBinary) => {
         if (isBinary) return audioIn(ws, raw);
         let msg; try { msg = JSON.parse(raw.toString().slice(0, 200_000)); } catch { return; }
-        if (msg.type === 'join') return join(ws, msg);
+        if (msg.type === 'join') {
+          // people and guests: exactly as before (synchronous; the game list is a cached set refreshed in the background)
+          if (!GL.key || !ws.user?.sub || !GL.ids.has(String(ws.user.sub).toLowerCase())) return join(ws, msg);
+          return void gameJoinRefusal(ws, String(msg.room || '')).then((why) => (why ? send(ws, { type: 'error', error: 'game_limit', message: why }) : join(ws, msg)));
+        }
         if (msg.type === 'signal') {
           const t = liveRooms.get(ws.roomId)?.peers.get(String(msg.to || ''));
           if (t) send(t, { type: 'signal', from: ws.peerId, name: ws.name, data: msg.data });

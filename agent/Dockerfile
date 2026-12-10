@@ -4,7 +4,7 @@ RUN useradd -r -u 10002 agent
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-COPY meet_bot.py .
+COPY meet_bot.py test_meet_bot.py ./
 USER agent
 EXPOSE 8096
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

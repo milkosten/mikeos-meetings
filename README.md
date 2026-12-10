@@ -11,6 +11,23 @@ outside AI service. Visible only to the host and the signed-in people who were i
 guests keeps nothing. Guests (no account) type their name before joining. If the room is on a calendar event, the
 meeting links to it (and to its CRM customer).
 
+## OsMike Support in a meeting (MEETAGENT, 2026-12-11, behind a switch)
+Plan + proof: juliasmac `plan/aisupport/MEETAGENT.md`. The host adds the support agent with the lifebuoy button in the
+call bar and picks its mode (🔊 Talks · 💬 Writes only · 👂 Listens and acts · 🔇 Muted · ✕ Remove); only the host
+(`host_sub`) may change it, everyone sees the agent's tile (the voice orb) and the mode. A **chat** panel comes with it
+(everyone, guests too); the agent answers there, kept with the meeting (`m.chat`, shown on the notes page); what it
+says aloud goes into the transcript as "OsMike Support (AI)". Recording/transcription of people is unchanged.
+- `lib/agent.js` — state per live meeting, chat, host controls, sidecar events (`POST /internal/agent/event`, key,
+  never through Caddy), one brain call at a time per meeting, sidecar rejoin every 30 s.
+- `agent/meet_bot.py` — container `mikeos-meetings-agent` (Python, livekit rtc): joins LiveKit as
+  `osmike-agent-<meeting>` (never a /ws peer), per-person VAD → Whisper (existing Kittelfjäll speech server), publishes
+  the voice from aisupport `/internal/meet/tts`; waits for quiet, stops when talked over; Muted = unsubscribed.
+- Brain = aisupport-web `/internal/meet/turn` (KEV + Qwen on our GPU + the public/write-only support tools, on behalf of
+  the host). Voice = ElevenLabs via aisupport, on aisupport's daily cap.
+- Switch (`.env` on 242): `MEETAGENT=off|preview|on`, `MEETAGENT_HOSTS` (emails, preview), `MEETAGENT_KEY` (= aisupport's
+  `AISUPPORT_MEET_KEY`). Off = no chat, no button, nothing runs. SFU rooms only.
+- Tests: `test/agent.test.js` (offline); live `scripts/agent_e2e.py --shots DIR` (2 Chromes on r, fake mic fed on demand).
+
 ## Media paths: SFU (LiveKit) and mesh (2026-11-25)
 - **SFU** — LiveKit `livekit/livekit-server:v1.13.11` (Apache-2.0) on **relay 114** (`osmike-livekit`, host network,
   `/opt/osmike-livekit/{livekit.yaml,run.sh,.env}`; copies in `ops/livekit-114.*`). Signaling `wss://livekit.osmike.com`

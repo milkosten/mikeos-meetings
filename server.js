@@ -19,6 +19,7 @@ import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Store, canSee, digest, rid } from './lib/store.js';
 import { processMeeting, whisper, qwenJson } from './lib/pipeline.js';
+import { createAgent } from './lib/agent.js';
 
 export function createApp(env = process.env, deps = {}) {
   const cfg = {
@@ -360,6 +361,7 @@ export function createApp(env = process.env, deps = {}) {
     ...brief(m, sub), host_name: m.host_name || null, error: m.status === 'failed' ? (m.error || 'failed') : null,
     participants: (m.participants || []).map((p) => ({ name: p.name, guest: !p.sub, joined_at: p.joined_at, left_at: p.left_at || null })),
     transcript: (m.transcript || []).map((l) => ({ at: l.at, end: l.end, speaker: l.speaker, text: l.text })), summary: m.summary || null,
+    chat: (m.chat || []).map((c) => ({ at: c.at, name: c.name, text: c.text, agent: !!c.agent, system: !!c.system })),
     calendar: m.calendar ? { title: m.calendar.title, url: `https://calendar.osmike.com/e/${m.calendar.id}`, crm_url: m.calendar.crm_company ? `https://crm.osmike.com/c/${m.calendar.crm_company}` : null } : null,
   });
   // 'running' = people are still in it; 'ending' = everyone has left, the meeting closes after END_GRACE_MS and is then
@@ -485,7 +487,9 @@ export function createApp(env = process.env, deps = {}) {
   app.get('/.well-known/assetlinks.json', (req, res) => { res.type('application/json'); res.send(JSON.stringify(ASSETLINKS)); });
 
   app.get('/healthz', (req, res) => res.json({ ok: true, queue: queue.length, busy: !!working, live: liveRooms.size,
-    media: cfg.SFU_READY ? cfg.MEDIA : 'mesh', sfu: cfg.SFU_READY }));
+    media: cfg.SFU_READY ? cfg.MEDIA : 'mesh', sfu: cfg.SFU_READY, agent: agent.info().mode }));
+  // MEETAGENT: the media sidecar reports what it heard / said (internal network + key only; via Caddy = 404)
+  app.post('/internal/agent/event', (req, res) => agent.onEvent(req, res));
 
   // ================= pages =================
   const STATIC = path.join(path.dirname(new URL(import.meta.url).pathname), 'public');
@@ -507,6 +511,8 @@ export function createApp(env = process.env, deps = {}) {
   const saveSoon = (m) => { if (saveTimers.has(m.id)) return; saveTimers.set(m.id, setTimeout(() => { saveTimers.delete(m.id); store.saveMeeting(m); }, 5000)); };
   const send = (ws, obj) => { try { ws.send(JSON.stringify(obj)); } catch { /* gone */ } };
   const MAX_SEG_BYTES = 300 * 1024 * 1024, MAX_MEETING_MS = 5 * 3600_000;
+  // MEETAGENT: chat + the OsMike Support agent as a participant (lib/agent.js; MEETAGENT=off|preview|on, off = inert)
+  const agent = deps.agent || createAgent({ cfg, env, store, log, fetchImpl, liveRooms, lkToken, send, saveSoon });
 
   function startMeeting(roomId) {
     const r = store.room(roomId);
@@ -560,6 +566,7 @@ export function createApp(env = process.env, deps = {}) {
     clearTimeout(live.endTimer);
     for (const [, a] of live.away) clearTimeout(a.timer);
     liveRooms.delete(roomId);
+    agent.onEnd(live);
     for (const [, o] of live.peers) { send(o, { type: 'ended', by: why }); closeRec(o); o.roomId = null; try { o.close(); } catch { /* */ } }
     if (live.media === 'sfu') lkAdmin('DeleteRoom', { room: live.meetingId });   // everyone out of the SFU too
     const m = store.meeting(live.meetingId);
@@ -626,6 +633,12 @@ export function createApp(env = process.env, deps = {}) {
           else send(ws, { type: 'error', error: 'only_the_host_can_end' });
           return;
         }
+        if (msg.type === 'chat' || msg.type === 'agent') {
+          const live = liveRooms.get(ws.roomId);
+          if (!live || live.peers.get(ws.peerId) !== ws) return;
+          if (msg.type === 'chat') return agent.onChat(live, ws, msg.text);
+          return void agent.onControl(live, ws, msg).catch((e) => log('agent control', e.message));
+        }
         if (msg.type === 'share') return shareState(ws, msg);
         if (msg.type === 'stop-share') return stopShare(ws, msg).catch((e) => log('stop-share', e.message));
         if (msg.type === 'leave') { leave(ws); ws.roomId = null; }
@@ -668,7 +681,7 @@ export function createApp(env = process.env, deps = {}) {
       const m = store.meeting(live.meetingId);
       send(ws, { type: 'welcome', resumed: true, self: pid, peers: [...live.peers.entries()].filter(([id]) => id !== pid).map(([id, o]) => ({ id, name: o.name })), name: ws.name,
         meeting: m.id, recorded: true, resume: ws.resumeKey, is_host: !!(ws.user && m.host_sub === ws.user.sub), host_name: m.host_name, media: live.media,
-        ...(live.media === 'sfu' ? { sfu: sfuInfo(live, ws) } : {}) });
+        ...(live.media === 'sfu' ? { sfu: sfuInfo(live, ws) } : {}), ...agent.welcome(live, ws) });
       return;
     }
     ws.name = name; ws.roomId = roomId; ws.resumeKey = b64url(crypto.randomBytes(18)); ws.joinedAt = Date.now();
@@ -683,7 +696,8 @@ export function createApp(env = process.env, deps = {}) {
     m.participants.push({ pid: ws.peerId, name, sub: ws.user?.sub || null, email: ws.user?.email || null, joined_at: Date.now(), left_at: null });
     store.saveMeeting(m);
     send(ws, { type: 'welcome', self: ws.peerId, peers: [...live.peers.entries()].map(([id, o]) => ({ id, name: o.name })), name, meeting: m.id, recorded: true, resume: ws.resumeKey,
-      is_host: !!(ws.user && m.host_sub === ws.user.sub), host_name: m.host_name, media: live.media, ...(live.media === 'sfu' ? { sfu: sfuInfo(live, ws) } : {}) });
+      is_host: !!(ws.user && m.host_sub === ws.user.sub), host_name: m.host_name, media: live.media, ...(live.media === 'sfu' ? { sfu: sfuInfo(live, ws) } : {}),
+      ...agent.welcome(live, ws) });
     for (const [, o] of live.peers) send(o, { type: 'peer-joined', id: ws.peerId, name });
     live.peers.set(ws.peerId, ws);
     log('meeting', m.id, 'joined', ws.peerId, name, ws.user ? 'signed in' : 'guest', live.media);

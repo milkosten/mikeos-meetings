@@ -34,6 +34,8 @@
 <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></symbol>
 <symbol id="i-share" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13.5V8M9.3 10.5L12 7.8l2.7 2.7"/></symbol>
 <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10H9.5L5 19.5v-4H4z"/></symbol>
+<symbol id="i-support" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6"/><path d="M6 6l3.4 3.4M18 6l-3.4 3.4M6 18l3.4-3.4M18 18l-3.4-3.4"/></symbol>
 <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
 </defs></svg>`;
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -184,13 +186,15 @@
         <p class="small muted">Written by AI from the transcript on OsMike's own servers. Check important details against the transcript.</p></section>` : '';
     const tr = m.transcript.length ? `<section class="card"><div class="card-head"><h2 class="card-title">Transcript</h2><button class="btn secondary small-btn" id="copytr" type="button">Copy</button></div>
         <ol class="transcript">${m.transcript.map((l) => `<li><span class="t">${esc(fClock.format(new Date(l.at)))}</span><span class="sp">${esc(l.speaker)}</span><span class="tx">${esc(l.text)}</span></li>`).join('')}</ol></section>` : '';
+    const chatCard = (m.chat || []).filter((c) => !c.system).length ? `<section class="card"><h2 class="card-title">Chat</h2>
+        <ol class="transcript">${m.chat.filter((c) => !c.system).map((c) => `<li><span class="t">${esc(fClock.format(new Date(c.at)))}</span><span class="sp">${esc(c.agent ? 'OsMike Support (AI)' : c.name || 'Guest')}</span><span class="tx">${esc(c.text)}</span></li>`).join('')}</ol></section>` : '';
     shell(`<p class="crumbs"><a href="/past">← Previous meetings</a></p>
       <h1 class="page-title">${esc(m.title)}</h1>
       <p class="facts"><span>${icon('clock')}${esc(span(m.started_at, m.ended_at))}${m.duration_s != null ? ` · ${esc(dur(m.duration_s))}` : ''}</span><span class="muted tz">Times in ${esc(TZ)}</span>
       <span>${icon('people')}${esc(m.people.map((p) => p.name + (p.guest ? ' (guest)' : '')).join(', '))}</span>
       <span>${icon('rec')}Recorded and transcribed${m.language ? ` · ${m.language === 'sv' ? 'Swedish' : m.language === 'en' ? 'English' : esc(m.language)}` : ''}</span>
       ${m.calendar ? `<span>${icon('cal')}<a href="${esc(m.calendar.url)}">${esc(m.calendar.title || 'Calendar event')}</a>${m.calendar.crm_url ? ` · <a href="${esc(m.calendar.crm_url)}">Customer in CRM</a>` : ''}</span>` : ''}</p>
-      ${stateNote}<div class="detail">${summary}${tr}</div>
+      ${stateNote}<div class="detail">${summary}${tr}${chatCard}</div>
       ${m.is_host && !pending ? `<p class="host-actions"><button class="btn danger" type="button" id="del">Delete this meeting</button> <span class="small muted">Deletes the recording, transcript and summary for everyone.</span></p>` : ''}`);
     const ct = $('#copytr');
     if (ct) ct.onclick = () => { const txt = m.transcript.map((l) => `[${fClock.format(new Date(l.at))}] ${l.speaker}: ${l.text}`).join('\n');
@@ -261,12 +265,20 @@
           <div class="sh-view" id="shview"></div><div id="shaudio" hidden></div>
         </section>
         <div class="stage" id="grid"></div>
+        <aside class="chat" id="chat" hidden aria-label="Chat"><div class="chat-head"><strong>Chat</strong><span class="grow"></span>
+          <button class="btn ghostdark chat-x" id="chatx" type="button" aria-label="Close chat">✕</button></div>
+          <ol class="chat-list" id="chatlist" aria-live="polite"></ol>
+          <form class="chat-form" id="chatform"><label class="sr-only" for="chatin">Message</label>
+          <input id="chatin" maxlength="1000" autocomplete="off" placeholder="Message"><button class="btn primary" type="submit">Send</button></form></aside>
       </div>
+      <div class="agentmenu" id="agentmenu" role="menu" hidden aria-label="OsMike Support"></div>
       <div class="waiting" id="waiting" hidden>Waiting for others… share the link to invite someone.<br><button class="btn ghostdark" id="copy2" type="button">Copy link</button></div>
       <div class="controls">
         <button class="ctl" id="mic" type="button" aria-pressed="false" title="Mute">🎙️</button>
         <button class="ctl" id="cam" type="button" aria-pressed="false" title="Camera">🎥</button>
         <button class="ctl share" id="share" type="button" aria-pressed="false" title="Share a tab, window or screen">${icon('share')}<span class="sr-only">Share screen</span></button>
+        <button class="ctl chatbtn" id="chatbtn" type="button" hidden title="Chat" aria-label="Chat">${icon('chat')}<span class="badge-n" id="chatn" hidden></span></button>
+        <button class="ctl agentbtn" id="agentbtn" type="button" hidden title="OsMike Support" aria-label="OsMike Support">${icon('support')}</button>
         <button class="ctl leave" id="leave" type="button">Leave</button>
         <button class="ctl leave end" id="endall" type="button" hidden>End for all</button>
       </div></div>`;
@@ -289,7 +301,9 @@
       return t;
     }
     const others = () => (mode === 'sfu' ? (lkRoom ? lkRoom.remoteParticipants.size : 0) : pcs.size);
-    const updCnt = () => { cnt.textContent = (others() + 1) + ' in call'; layout(); };
+    const AGENT_PREFIX = 'osmike-agent-';
+    const agentCount = () => (mode === 'sfu' && lkRoom ? [...lkRoom.remoteParticipants.keys()].filter((k) => k.startsWith(AGENT_PREFIX)).length : 0);
+    const updCnt = () => { cnt.textContent = (others() - agentCount() + 1) + ' in call'; layout(); };
     function layout() {
       const self = grid.querySelector('.tile.self'), others = [...grid.querySelectorAll('.tile:not(.self)')], wait = $('#waiting');
       if ($('.room') && $('.room').classList.contains('sharing')) {     // a share on the stage: the people are a filmstrip
@@ -567,7 +581,7 @@
       const flags = (p) => { const t = tileEl(p.identity); if (!t) return;
         const mic = p.getTrackPublication(Track.Source.Microphone), cam = p.getTrackPublication(Track.Source.Camera);
         t.classList.toggle('ismuted', !mic || mic.isMuted); t.classList.toggle('camoff', !cam || cam.isMuted || !cam.track); };
-      const tileOf = (p) => { const t = tile(p.identity, p.name || 'Guest'); return t; };
+      const tileOf = (p) => { const t = tile(p.identity, p.name || 'Guest'); if (p.identity.startsWith(AGENT_PREFIX)) agentTile(t); return t; };
       const room = new Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true,
         publishDefaults: { simulcast: true, videoCodec: 'vp8', videoEncoding: { maxBitrate: 1_000_000, maxFramerate: 24 },
           videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360], dtx: true, red: true } });
@@ -579,7 +593,7 @@
           if (pub.source === Track.Source.ScreenShareAudio) { const a = track.attach(); a.className = 'lkaudio'; a.dataset.s = p.identity; $('#shaudio').appendChild(a); return; }
           const t = tileOf(p);
           if (track.kind === 'video') track.attach(t.querySelector('video'));
-          else if (track.kind === 'audio') { const a = track.attach(); a.className = 'lkaudio'; t.appendChild(a); }
+          else if (track.kind === 'audio') { const a = track.attach(); a.className = 'lkaudio'; t.appendChild(a); if (p.identity.startsWith(AGENT_PREFIX)) orbAudio(track.mediaStreamTrack); }
           flags(p); updCnt(); })
         .on(RoomEvent.TrackUnsubscribed, (track, pub, p) => { track.detach().forEach((el) => { if (el.tagName === 'AUDIO') el.remove(); });
           if (pub.source === Track.Source.ScreenShare) removeScreen(p.identity); else flags(p); })
@@ -826,6 +840,113 @@
       el.addEventListener('wheel', (e) => { if (!e.ctrlKey && z.s === 1) return; e.preventDefault(); z.s *= Math.exp(-e.deltaY / 300); apply(); }, { passive: false });
     }
 
+    // ---------- chat (MEETAGENT) + OsMike Support as a participant ----------
+    // The chat is there when the meeting has the agent feature (switch on, or the host is on the preview list). The
+    // host gets the support button: add the agent and pick its mode; everyone sees its tile with the mode as an icon.
+    const AG = { on: false, mode: null, speaking: false, allowed: false, level: 0, analyser: null };
+    const MODE_ICON = { talk: '🔊', write: '💬', listen: '👂', muted: '🔇' };
+    const MODE_WORD = { talk: 'Talks', write: 'Writes only', listen: 'Listens and acts', muted: 'Muted' };
+    const AGENT_ERR = { only_the_host: 'Only the host can change OsMike Support', needs_sfu: 'OsMike Support needs the standard meeting mode',
+      join_failed: 'OsMike Support could not join right now', busy: 'OsMike Support is in many meetings right now; try again soon', not_available: 'Not available in this meeting' };
+    let chatUnread = 0;
+    const chatOpen = () => !$('#chat').hidden;
+    function chatShow(open) {
+      $('#chat').hidden = !open; $('.room').classList.toggle('chatting', open);
+      if (open) { chatUnread = 0; $('#chatn').hidden = true; const l = $('#chatlist'); l.scrollTop = l.scrollHeight; setTimeout(() => $('#chatin').focus(), 0); }
+      $('#chatbtn').classList.toggle('on', open); layout();
+    }
+    function chatAdd(c) {
+      const l = $('#chatlist'); if (!l || !c) return;
+      const li = document.createElement('li');
+      li.className = c.system ? 'sys' : c.agent ? 'ag' : (c.pid && c.pid === selfId ? 'me' : '');
+      li.innerHTML = c.system ? `<span class="tx">${esc(c.text)}</span>`
+        : `<span class="who">${esc(c.agent ? 'OsMike Support' : c.name || 'Guest')}${c.agent ? ' <span class="ai">AI</span>' : ''}${c.spoken ? ' <span aria-label="said aloud">🔊</span>' : ''}</span>
+           <span class="t">${esc(fTime.format(new Date(c.at)))}</span><span class="tx">${esc(c.text)}</span>`;
+      const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 40;
+      l.appendChild(li); if (atEnd || c.pid === selfId) l.scrollTop = l.scrollHeight;
+      if (!chatOpen() && !c.system && c.pid !== selfId) { chatUnread++; $('#chatn').textContent = String(chatUnread); $('#chatn').hidden = false; }
+    }
+    function agentWelcome(m) {
+      if (!m.chat_on) return;
+      $('#chatbtn').hidden = false;
+      (m.chat || []).forEach(chatAdd);
+      chatUnread = 0; $('#chatn').hidden = true;
+      AG.allowed = !!m.agent_allowed; $('#agentbtn').hidden = !AG.allowed;
+      agentSet(m.agent);
+    }
+    $('#chatbtn').onclick = () => chatShow(!chatOpen());
+    $('#chatx').onclick = () => chatShow(false);
+    $('#chatform').onsubmit = (e) => { e.preventDefault(); const i = $('#chatin'), v = i.value.trim(); if (!v) return; wsSend({ type: 'chat', text: v }); i.value = ''; };
+    function agentSet(a) {
+      a = a || { on: false };
+      AG.on = !!a.on; AG.mode = a.mode || null; AG.speaking = !!a.speaking;
+      const b = $('#agentbtn'); if (b) { b.classList.toggle('on', AG.on && AG.mode !== 'muted'); b.title = AG.on ? `OsMike Support: ${MODE_WORD[AG.mode]}` : 'Add OsMike Support'; b.setAttribute('aria-label', b.title); }
+      const t = grid.querySelector('.tile.agent');
+      if (t) { t.classList.toggle('talking', AG.speaking); t.classList.toggle('agmuted', AG.mode === 'muted');
+        const pill = t.querySelector('.agmode'); if (pill) { pill.textContent = AG.mode ? MODE_ICON[AG.mode] : ''; pill.title = AG.mode ? MODE_WORD[AG.mode] : ''; pill.setAttribute('aria-label', 'Mode: ' + (MODE_WORD[AG.mode] || '')); pill.disabled = !AG.allowed; } }
+      if (!$('#agentmenu').hidden) agentMenu(true);
+    }
+    function agentMenu(open) {
+      const menu = $('#agentmenu');
+      if (!open || !AG.allowed) { menu.hidden = true; return; }
+      const item = (mo) => `<button role="menuitemradio" type="button" data-mode="${mo}" aria-checked="${AG.on && AG.mode === mo}"><span aria-hidden="true">${MODE_ICON[mo]}</span>${MODE_WORD[mo]}</button>`;
+      menu.innerHTML = `<p class="am-title">OsMike Support <span class="ai">AI</span></p>${['talk', 'write', 'listen', 'muted'].map(item).join('')}
+        ${AG.on ? '<button role="menuitem" type="button" data-mode="remove" class="am-rm"><span aria-hidden="true">✕</span>Remove</button>' : ''}`;
+      menu.hidden = false;
+      menu.querySelectorAll('button').forEach((x) => { x.onclick = () => {
+        const mo = x.dataset.mode; menu.hidden = true;
+        if (mo === 'remove') wsSend({ type: 'agent', action: 'remove' });
+        else wsSend({ type: 'agent', action: AG.on ? 'mode' : 'add', mode: mo, tz: TZ });
+      }; });
+      const first = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button'); if (first) first.focus();
+    }
+    $('#agentbtn').onclick = (e) => { e.stopPropagation(); if (mode !== 'sfu') { showToast(AGENT_ERR.needs_sfu, 4000); return; } agentMenu($('#agentmenu').hidden); };
+    document.addEventListener('click', (e) => { const mnu = $('#agentmenu'); if (mnu && !mnu.hidden && !mnu.contains(e.target)) mnu.hidden = true; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const mnu = $('#agentmenu'); if (mnu) mnu.hidden = true; } });
+    function agentTile(t) {
+      if (t.classList.contains('agent')) return;
+      t.classList.add('agent');
+      t.insertAdjacentHTML('beforeend', `<canvas class="orb" aria-hidden="true"></canvas><span class="ai-tag">AI assistant</span>
+        <button class="agmode" type="button"></button>`);
+      t.querySelector('.agmode').onclick = (e) => { e.stopPropagation(); agentMenu($('#agentmenu').hidden); };
+      agentSet({ on: AG.on, mode: AG.mode, speaking: AG.speaking });
+      orbLoop(t.querySelector('canvas.orb'));
+    }
+    // The orb: a calm breathing blob (as on aisupport.osmike.com) that swells with the loudness of the agent's voice.
+    function orbAudio(mst) {
+      try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const src = ctx.createMediaStreamSource(new MediaStream([mst]));
+        const an = ctx.createAnalyser(); an.fftSize = 512; src.connect(an); AG.analyser = an; AG.actx = ctx; } catch { /* no level: breathing only */ }
+    }
+    function orbLoop(cv) {
+      const g = cv.getContext('2d'), still = matchMedia('(prefers-reduced-motion: reduce)').matches; let t0 = performance.now(), buf = null;
+      const draw = (now) => {
+        if (!cv.isConnected || ended) return;
+        const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+        if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+        let lv = 0;
+        if (AG.analyser) { buf = buf || new Float32Array(AG.analyser.fftSize); AG.analyser.getFloatTimeDomainData(buf); let s2 = 0; for (const v of buf) s2 += v * v; lv = Math.min(1, Math.sqrt(s2 / buf.length) * 6); }
+        AG.level = AG.level * 0.75 + lv * 0.25;
+        const t = (now - t0) / 1000, r0 = Math.min(w, h) * 0.24, breath = still ? 0 : Math.sin(t * 1.3) * 0.035;
+        const r = r0 * (1 + breath + AG.level * 0.45) * (AG.mode === 'muted' ? 0.82 : 1);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+        const cx = w / 2, cy = h / 2 - h * 0.04;
+        const grd = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r);
+        const muted = AG.mode === 'muted';
+        grd.addColorStop(0, muted ? '#8d867c' : '#ffd2b8'); grd.addColorStop(0.55, muted ? '#5d574f' : '#ff8a5b'); grd.addColorStop(1, muted ? '#3a3631' : '#c8553a');
+        g.beginPath();
+        for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2, wob = still ? 0 : Math.sin(a * 3 + t * 1.7) * 0.025 + Math.sin(a * 5 - t * 1.1) * 0.015 * (1 + AG.level * 3);
+          const rr = r * (1 + wob); i ? g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+        g.closePath(); g.fillStyle = grd; g.fill();
+        if (AG.speaking || AG.level > 0.05) { g.strokeStyle = 'rgba(255,138,91,' + (0.25 + AG.level * 0.5) + ')'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r * 1.25, 0, Math.PI * 2); g.stroke(); }
+        requestAnimationFrame(draw);
+      };
+      requestAnimationFrame(draw);
+    }
+    window.osmikeMeeting.agent = () => ({ on: AG.on, mode: AG.mode, speaking: AG.speaking, level: +AG.level.toFixed(3), allowed: AG.allowed,
+      tile: !!grid.querySelector('.tile.agent'), chat: [...document.querySelectorAll('#chatlist li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()) });
+    window.osmikeMeeting.chat = (text) => wsSend({ type: 'chat', text });
+    window.osmikeMeeting.agentMode = (mo) => wsSend({ type: 'agent', action: mo === 'remove' ? 'remove' : AG.on ? 'mode' : 'add', mode: mo, tz: TZ });
+
     function endedScreen(by) {
       ended = true; cleanup();
       shell(`<section class="card auth"><p class="eyebrow">Meeting ended</p><h1>${by ? esc(by.charAt(0).toUpperCase() + by.slice(1)) : 'The meeting has ended'}</h1>
@@ -872,7 +993,7 @@
           else (m.peers || []).forEach((p) => { if (!pcs.has(p.id)) makePC(p.id, p.name, true); });
           return;
         }
-        joined = true; R.ready = true;
+        joined = true; R.ready = true; agentWelcome(m);
         if (m.media === 'sfu' && m.sfu) startSfu(m.sfu); else (m.peers || []).forEach((p) => makePC(p.id, p.name, true));
         startRecording('join'); }
       else if (m.type === 'rec-ok') { R.seg = m.seg; R.startPending = false; setRec(R.state); }
@@ -885,6 +1006,10 @@
       else if (m.type === 'error' && m.error === 'name_required') { ended = true; cleanup(); renderJoin(roomId, 'Type your name to join.'); }
       else if (m.type === 'error' && m.error === 'only_the_host_can_end') showToast('Only the host can end the meeting for everyone');
       else if (m.type === 'share-stopped') { stopShare('stopped by the host', true); showToast(`${m.by || 'The host'} stopped your screen share`, 5000); }
+      else if (m.type === 'chat') chatAdd(m.msg);
+      else if (m.type === 'agent-state') agentSet(m.agent);
+      else if (m.type === 'agent-result') { if (!m.ok) showToast(AGENT_ERR[m.error] || 'That did not work', 4000); }
+      else if (m.type === 'error' && m.error === 'chat_too_fast') showToast('Slow down a little');
       else if (m.type === 'stop-share-result') showToast(m.ok ? `Stopped the share of ${m.name || 'that person'}` : m.error === 'only_the_host_can_stop_shares' ? 'Only the host can stop someone else\'s share' : 'Could not stop that share');
     }
     connectWs();

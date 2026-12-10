@@ -35,11 +35,37 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       GAME_LIMITS_KEY: ${GAME_LIMITS_KEY:-}     # ID2/D4: game characters' limits (osmike-game-limits); empty = not checked
+      # MEETAGENT (juliasmac plan/aisupport/MEETAGENT.md): chat + OsMike Support as a participant. off = inert;
+      # preview = only hosts whose e-mail is in MEETAGENT_HOSTS; on = every signed-in host. One shared key for the
+      # sidecar and aisupport's internal meeting API (AISUPPORT_MEET_KEY there).
+      MEETAGENT: ${MEETAGENT:-off}
+      MEETAGENT_HOSTS: ${MEETAGENT_HOSTS:-}
+      MEETAGENT_KEY: ${MEETAGENT_KEY:-}
     volumes:
       - /data/meetings:/data          # RAID6 (recordings, transcripts, sessions) — never the NVMe root
     networks: [deploy_default]
     mem_limit: 768m
     cpus: 1.0
+
+  # MEETAGENT media sidecar: OsMike Support's ears (per-person Whisper on the existing Kittelfjäll speech server) and
+  # voice (ElevenLabs PCM from aisupport, published into the LiveKit room). Internal only: no Caddy, no ports.
+  mikeos-meetings-agent:
+    build: ./agent
+    image: mikeos-meetings-agent:latest
+    container_name: mikeos-meetings-agent
+    restart: unless-stopped
+    environment:
+      MEETAGENT_KEY: ${MEETAGENT_KEY:-}
+      MEETINGS_INTERNAL: http://mikeos-meetings:8095
+      AISUPPORT_INTERNAL: http://aisupport-web:8080
+      STT_URL: http://172.18.0.1:21600
+      GPU_OSMIKE_TOKEN: ${GPU_OSMIKE_TOKEN}
+    networks: [deploy_default]
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
 
   mikeos-meetings-turn:
     image: coturn/coturn:latest

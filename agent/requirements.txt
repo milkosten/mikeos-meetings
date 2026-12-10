@@ -1,0 +1,4 @@
+# pinned 2026-12-10 (livekit 1.1.18 = the rtc SDK mikeos-meet-agent runs in production)
+livekit==1.1.18
+aiohttp==3.14.3
+numpy==2.2.6

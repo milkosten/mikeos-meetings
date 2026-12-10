@@ -155,7 +155,7 @@ html[data-theme="dark"] { --site-ok:#7fd3a0; --site-rec:#ff6a4d; }
 .tile.agent.camoff::after { display:none; }
 .tile.agent .orb { position:absolute; inset:0; width:100%; height:100%; }
 .tile.agent .ai-tag { position:absolute; left:10px; top:8px; color:var(--site-stage-ink); background:var(--site-veil); border-color:var(--site-stage-muted); padding:1px 6px; }
-.tile.agent .agmode { position:absolute; right:10px; bottom:8px; width:34px; height:34px; border-radius:50%; border:1px solid var(--site-stage-line); background:var(--site-veil); font-size:17px; cursor:pointer; color:var(--site-stage-ink); display:grid; place-items:center; padding:0; }
+.tile.agent .agmode { position:absolute; right:10px; top:8px; width:34px; height:34px; border-radius:50%; border:1px solid var(--site-stage-line); background:var(--site-veil); font-size:17px; cursor:pointer; color:var(--site-stage-ink); display:grid; place-items:center; padding:0; }
 .tile.agent .agmode:disabled { cursor:default; opacity:1; }
 .tile.agent .mutedic { display:none !important; }
 .tile.agent.talking { outline:3px solid #ff8a5b; outline-offset:-3px; }

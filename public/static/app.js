@@ -893,6 +893,9 @@
       menu.innerHTML = `<p class="am-title">OsMike Support <span class="ai">AI</span></p>${['talk', 'write', 'listen', 'muted'].map(item).join('')}
         ${AG.on ? '<button role="menuitem" type="button" data-mode="remove" class="am-rm"><span aria-hidden="true">✕</span>Remove</button>' : ''}`;
       menu.hidden = false;
+      const br = $('#agentbtn').getBoundingClientRect(), rr = $('.room').getBoundingClientRect();     // open above the support button
+      menu.style.left = Math.max(8, Math.min(rr.width - menu.offsetWidth - 8, br.left - rr.left + br.width / 2 - menu.offsetWidth / 2)) + 'px';
+      menu.style.right = 'auto';
       menu.querySelectorAll('button').forEach((x) => { x.onclick = () => {
         const mo = x.dataset.mode; menu.hidden = true;
         if (mo === 'remove') wsSend({ type: 'agent', action: 'remove' });

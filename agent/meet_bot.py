@@ -150,6 +150,8 @@ class AgentRoom:
         @r.on("disconnected")
         def _disc(*a):
             LOG.info("room %s disconnected", self.meeting[:8])
+            if ROOMS.get(self.meeting) is self:          # the meetings server re-adds us within 30 s if the agent is still on
+                ROOMS.pop(self.meeting, None)
             asyncio.ensure_future(self.event("left", why="disconnected"))
 
         await r.connect(self.url, self.token, options=rtc.RoomOptions(auto_subscribe=False))

@@ -171,6 +171,7 @@ def main():
     ap.add_argument("--modes", default="write,listen,talk,muted")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--host", default="r", choices=["r", "kittel"])
+    ap.add_argument("--no-notes", action="store_true", help="do not wait for the transcript (e.g. the speech server is down)")
     a = ap.parse_args()
     modes = a.modes.split(",")
     os.makedirs(a.shots, exist_ok=True)
@@ -270,6 +271,28 @@ def main():
                   % (e0h.get("energy") or 0, e1h.get("energy") or 0, e1h.get("bytes") or 0))
             check((e1o.get("energy") or 0) - (e0o.get("energy") or 0) > 0.05, "talk: the other person's browser receives it too (energy %.2f)" % (e1o.get("energy") or 0))
 
+        if "voice" in modes:
+            # component proof of the voice path only (used while the brain/GPU is unreachable): Talk mode, then the
+            # sidecar is asked directly to say a fixed line; both browsers must RECEIVE it on the agent's track.
+            print("-- voice path (direct say)", flush=True)
+            h.js("document.querySelector('#agentbtn').click()"); time.sleep(0.3)
+            h.js("document.querySelector('#agentmenu button[data-mode=\"talk\"]').click()")
+            check(wait(lambda: o.agent().get("mode") == "talk", 10), "voice: mode Talks (seen by the other person)")
+            e0h, e0o = h.energy(), o.energy()
+            body = json.dumps({"text": "Hello everyone, I am OsMike Support. This is a short voice test.", "lang": "en", "ref": 0})
+            cmd = ("docker exec -i mikeos-meetings sh -c 'wget -qO- --header \"X-Agent-Key: $MEETAGENT_KEY\" --header \"Content-Type: application/json\" "
+                   "--post-file=/dev/stdin http://mikeos-meetings-agent:8096/rooms/%s/say'") % meeting_id
+            print("  say ->", subprocess.run(["ssh", "relay242", cmd], input=body, capture_output=True, text=True, timeout=30).stdout.strip(), flush=True)
+            got = wait(lambda: (h.energy().get("energy", 0) - (e0h.get("energy") or 0) > 0.02) and h.energy(), 30, 0.3)
+            if got:
+                time.sleep(0.6); h.shot(os.path.join(a.shots, "05-talk-host-speaking-1280.png"))
+            time.sleep(6)
+            e1h, e1o = h.energy(), o.energy()
+            print("  agent track host:", e0h, "->", e1h, flush=True)
+            print("  agent track other:", e0o, "->", e1o, flush=True)
+            check(bool(got), "voice: the host's browser receives the agent's voice (energy %.3f -> %.3f)" % (e0h.get("energy") or 0, e1h.get("energy") or 0))
+            check((e1o.get("energy") or 0) - (e0o.get("energy") or 0) > 0.02, "voice: the other person's browser receives it too")
+
         if "muted" in modes:
             print("-- muted", flush=True)
             h.js("document.querySelector('#agentbtn').click()"); time.sleep(0.3)
@@ -289,7 +312,7 @@ def main():
         h.js("document.querySelector('#endall').hidden=false")
         h.call("Page.navigate", url="about:blank")   # (End for all asks confirm(); the host leaves instead, the meeting ends 45 s later)
         o.call("Page.navigate", url="about:blank")
-        if meeting_id:
+        if meeting_id and not a.no_notes:
             notes(h, b4, meeting_id, a)
     finally:
         h.close(); o.close()

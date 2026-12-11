@@ -490,6 +490,8 @@ export function createApp(env = process.env, deps = {}) {
     media: cfg.SFU_READY ? cfg.MEDIA : 'mesh', sfu: cfg.SFU_READY, agent: agent.info().mode }));
   // MEETAGENT: the media sidecar reports what it heard / said (internal network + key only; via Caddy = 404)
   app.post('/internal/agent/event', (req, res) => agent.onEvent(req, res));
+  app.get('/internal/agent/allowed', (req, res) => agent.onAllowed(req, res));
+  app.post('/internal/agent/room', (req, res) => agent.onStartRoom(req, res, newRoomId, joinUrl));
 
   // ================= pages =================
   const STATIC = path.join(path.dirname(new URL(import.meta.url).pathname), 'public');
@@ -701,6 +703,7 @@ export function createApp(env = process.env, deps = {}) {
     for (const [, o] of live.peers) send(o, { type: 'peer-joined', id: ws.peerId, name });
     live.peers.set(ws.peerId, ws);
     log('meeting', m.id, 'joined', ws.peerId, name, ws.user ? 'signed in' : 'guest', live.media);
+    agent.onJoined(live, ws);
   }
 
   // ---------- screen sharing (SFU rooms; everyone may share, guests too). The picture and tab audio go through LiveKit

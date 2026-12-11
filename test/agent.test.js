@@ -185,3 +185,26 @@ test('a host not on the preview list gets no chat and no agent; mesh rooms canno
   assert.equal((await agentRes(mh)).error, 'needs_sfu');
   [host, mh].forEach((w) => w.close());
 });
+
+test('aisupport starts a room for an allowed person; the agent joins when that host arrives (Writes only)', async () => {
+  const post = (b, key = 'ak') => realFetch(`${base}/internal/agent/room`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Key': key }, body: JSON.stringify(b) });
+  assert.equal((await post({ sub: 'sub-a', email: 'a@osmike.com', name: 'Anna Andersson' }, 'no')).status, 404);
+  assert.equal((await post({ sub: 'sub-b', email: 'b@osmike.com', name: 'Bo Berg' })).status, 403);     // not on the list
+  const ok = await realFetch(`${base}/internal/agent/allowed?email=a@osmike.com`, { headers: { 'X-Agent-Key': 'ak' } });
+  assert.equal((await ok.json()).allowed, true);
+  const r = await post({ sub: 'sub-a', email: 'a@osmike.com', name: 'Anna Andersson', tz: 'Europe/Oslo' });
+  const { room_id, join_url } = await r.json();
+  assert.ok(room_id && join_url.endsWith('/r/' + room_id));
+  const B = await login('codeB'), A = await login('codeA');
+  const n = agentCalls.filter((c) => c.url === '/rooms').length;
+  const bo = await join(B, room_id);                   // someone else first: no agent yet
+  await sleep(100);
+  assert.equal(agentCalls.filter((c) => c.url === '/rooms').length, n);
+  const host = await join(A, room_id);
+  assert.equal(host.wel.is_host, true);
+  const j = await waitFor(() => agentCalls.filter((c) => c.url === '/rooms')[n]);
+  assert.equal(j.body.mode, 'write'); assert.equal(j.body.meeting, host.wel.meeting);
+  await waitFor(() => bo.msgs.find((m) => m.type === 'agent-state' && m.agent.on && m.agent.mode === 'write'));
+  assert.equal(M.store.room(room_id).agent_auto, null);   // only once
+  [host, bo].forEach((w) => w.close());
+});
